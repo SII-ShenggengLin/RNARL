@@ -42,8 +42,10 @@ conda activate RNARL
 3. Download ESM-2 model (the scripts load it from the `scripts/` folder):
 ```bash
 cd scripts
-# ESM-2 weights and tokenizer (facebook/esm2_t33_650M_UR50D on Hugging Face)
-huggingface-cli download facebook/esm2_t33_650M_UR50D --local-dir esm2_model_t33_650M_UR50D
+# ESM-2 weights and tokenizer: the files the scripts need, from facebook/esm2_t33_650M_UR50D on Hugging Face
+huggingface-cli download facebook/esm2_t33_650M_UR50D \
+    config.json model.safetensors vocab.txt tokenizer_config.json special_tokens_map.json \
+    --local-dir esm2_model_t33_650M_UR50D
 cd ..
 ```
 
@@ -188,7 +190,11 @@ Computes the RNA features of every generated CDS sequence:
 - GC content and unpaired-base ratio
 
 **Requirements**:
-- LinearFold (https://github.com/LinearFold/LinearFold) built in `scripts/`, i.e. `scripts/LinearFold-master/linearfold`
+- LinearFold (https://github.com/LinearFold/LinearFold), built inside `scripts/` (needs `g++` and `make`):
+  ```bash
+  git clone https://github.com/LinearFold/LinearFold.git scripts/LinearFold-master
+  make -C scripts/LinearFold-master
+  ```
 - Codon usage table `example_data/human_codon_usage_relative_frequency.csv` (columns: codon, amino acid, relative frequency)
 
 **Usage**
