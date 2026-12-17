@@ -38,11 +38,13 @@ conda env create -f environment.yml
 conda activate RNARL
 ```
 
-3. Download ESM-2 model:
+3. Download ESM-2 model (the scripts load it from the `scripts/` folder):
 ```bash
+cd scripts
 mkdir esm2_model_t33_650M_UR50D
 
 Download the esm2_model_t33_650M model weights and corresponding tokenizer to this folder.
+cd ..
 ```
 
 ## Project Structure
@@ -51,13 +53,16 @@ RNARL/
 ├── example_data               # The example datasets are in this folder
 	├── example_train.csv
 	├── example_val.csv
-	└── example_test.csv
+	├── example_test.csv
+	└── human_codon_usage_relative_frequency.csv  # Codon usage table for the CAI metric
 ├── scripts               # The code files are in this folder
 	├── actor_train.py          # Actor model training
 	├── reward_train.py         # Reward model training
 	├── grpo_train.py           # GRPO policy optimization
 	├── transformer_encoder_MoE.py  # MoE transformer implementation
 	├── utils.py                # Dataset and model utilities
+	├── get_testdata_modelOutput_esm2.py          # Inference: generate mRNA sequences from proteins
+	└── get_testdata_modelOutput_RNAFeature.py    # RNA features of generated sequences
 ├── pictures               
 ├── environment.yml         # Conda environment configuration
 └── README.md
@@ -185,6 +190,64 @@ torchrun --nproc_per_node=2 --master_port=49515 grpo_train.py
 
 - Saved model: `./actor_grpo_epoch{}.pt`
 
+### 4. Inference (`get_testdata_modelOutput_esm2.py`)
+
+**Function**:  
+Generates mRNA (CDS) sequences for the proteins of a test set with a trained actor model:
+- ESM-2 protein features
+- Greedy (argmax) decoding over codons
+- Runs on a single GPU; duplicate protein sequences are generated once
+
+**Data Requirements**:
+```csv
+Protein_ID,Protein_Sequence,Protein_Length
+NP_001369653.1,MAVFNQKSVSDMIKEFRKNW...,459
+```
+
+**Usage**
+
+```
+python get_testdata_modelOutput_esm2.py
+```
+
+**Key Parameters**
+
+```
+{
+    'batch_size': 70,         # Inference batch size
+    'max_seq_length': 1310    # Proteins longer than 1308 aa are truncated
+}
+```
+
+Edit the paths at the top of `main()` to select the checkpoint (`./actor_grpo_epoch{}.pt` or `./actor.pt`), the test file and the output file.
+
+**Output**
+
+- CSV file: `./example_test_generated_rna_sequences.csv` with columns `Protein_ID`, `Protein_Sequence`, `Protein_Length`, `CDS_Sequence`, `CDS_Length`
+
+
+### 5. RNA Feature Computation (`get_testdata_modelOutput_RNAFeature.py`)
+
+**Function**:  
+Computes the RNA features of every generated CDS sequence:
+- Secondary structure and minimum free energy (MFE), predicted with LinearFold
+- Codon adaptation index (CAI), from a species codon usage table
+- GC content and unpaired-base ratio
+
+**Requirements**:
+- LinearFold (https://github.com/LinearFold/LinearFold) built in `scripts/`, i.e. `scripts/LinearFold-master/linearfold`
+- Codon usage table `example_data/human_codon_usage_relative_frequency.csv` (columns: codon, amino acid, relative frequency)
+
+**Usage**
+
+```
+python get_testdata_modelOutput_RNAFeature.py
+```
+
+**Output**
+
+- CSV file: `./example_test_generated_rna_sequences_feature.csv`
+- Columns: `Protein_ID`, `Protein_Sequence`, `Protein_Length`, `CDS_Sequence`, `CDS_Length`, `CDS_Structure`, `CDS_MFE`, `CDS_CAI`, `GC_Content`, `RNA_unpaired`
 
 ## Workflow Diagram
 
