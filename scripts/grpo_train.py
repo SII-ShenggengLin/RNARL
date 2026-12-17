@@ -488,7 +488,8 @@ class GRPOTrainer:
     
     def calculate_log_probs(self, pro_tensors, esm_embeddings, samples):
         """Log-probabilities of the samples under the current actor (gradients flow)"""
-        return compute_log_probs(samples, self.actor_module, pro_tensors, esm_embeddings)
+        # Through the DDP wrapper, so that the gradients are averaged over all processes
+        return compute_log_probs(samples, self.actor, pro_tensors, esm_embeddings)
     
     @staticmethod
     def masked_mean(values, mask):

@@ -169,7 +169,8 @@ class RewardTrainer:
             self.optimizer.zero_grad(set_to_none=True)
             
             with autocast(device_type='cuda', dtype=torch.float16):
-                outputs, routers, entropy_loss = self.model.module(seqs)
+                # Forward through DDP, so that the gradients are averaged over all processes
+                outputs, routers, entropy_loss = self.model(seqs)
                 loss, losses = self._compute_loss(outputs, rewards, entropy_loss)
             
             self.scaler.scale(loss).backward()

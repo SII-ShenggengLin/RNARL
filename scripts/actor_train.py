@@ -154,7 +154,8 @@ class TrainingManager:
             self.optimizer.zero_grad(set_to_none=True)
             
             with autocast(device_type='cuda', dtype=torch.float16):
-                outputs, router_logits, entropy_loss = self.model.module(src, esm2_features)
+                # Forward through DDP, so that the gradients are averaged over all processes
+                outputs, router_logits, entropy_loss = self.model(src, esm2_features)
                 loss, losses = self._calculate_loss(outputs, tgt, entropy_loss)
             
             self.scaler.scale(loss).backward()
