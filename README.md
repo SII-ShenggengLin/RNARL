@@ -164,6 +164,8 @@ Performs policy optimization using:
 - Pretrained actor and reward models
 - Stabilized policy updates
 
+**Input**: `./actor.pt` and `./reward.pt`, saved by the two previous stages
+
 ** Key Advantages:** 
 
 - ✅ Better sample efficiency
@@ -176,7 +178,8 @@ Performs policy optimization using:
 {
     'group_size': 16,        # Experience sharing group size
     'kl_coefficient': 0.01,  # KL divergence penalty
-    'policy_update_interval': 50  # Old policy sync frequency
+    'policy_update_interval': 50,  # Old policy sync frequency
+    'min_train_protein_length': 0  # Train only on proteins longer than this (aa)
 }
 ```
 
@@ -185,6 +188,8 @@ Performs policy optimization using:
 ```
 torchrun --nproc_per_node=2 --master_port=49515 grpo_train.py
 ```
+
+Without `torchrun` the script runs on a single GPU: `python grpo_train.py`.
 
 **Output**
 
@@ -257,12 +262,14 @@ python get_testdata_modelOutput_RNAFeature.py
 
 ## Configuration
 
-Edit training parameters in each script's `Config` class:
+Edit the training parameters in each script's configuration (`config` dictionary or `Config` class):
 - Batch size
 - Learning rate
 - Model dimensions
 - MoE experts configuration
 - Training epochs
+
+On a single GPU, launch the training scripts with `torchrun --nproc_per_node=1` (`grpo_train.py` also runs with plain `python`).
 
 ## Dataset Preparation
 

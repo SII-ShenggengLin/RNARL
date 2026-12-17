@@ -199,6 +199,22 @@ class TrainingManager:
             for layer in self.model.module.encoder.layers
         ]))
 
+    def evaluate(self, data_loader):
+        """Evaluate model on validation/test set"""
+        self.model.eval()
+        total_loss = 0.0
+        
+        with torch.no_grad():
+            for src, tgt, pro_seqs in data_loader:
+                src, tgt = src.to(self.device), tgt.to(self.device)
+                esm2_features = self._get_esm2_features(pro_seqs)
+                
+                outputs, _, _ = self.model.module(src, esm2_features)
+                total_loss += self.criterion(outputs.reshape(-1, outputs.size(-1)), 
+                                             tgt.reshape(-1)).item()
+        
+        return total_loss / len(data_loader)
+
 # Main Training Flow
 def main():
     # Environment setup
@@ -232,9 +248,12 @@ def main():
     model = ActorModel_encoder_esm2(
         vocab_size=len(tokenizer.tokens),
         **{k: config[k] for k in ['d_model', 'nhead', 'num_encoder_layers', 
-                                'dim_feedforward', 'dropout', 'num_experts', 'top_k_experts']}
+                                'dim_feedforward', 'esm2_dim', 'dropout', 
+                                'num_experts', 'top_k_experts']},
+        device=device
     ).to(device)
-    model = DistributedDataParallel(model, device_ids=[local_rank], output_device=local_rank)
+    model = DistributedDataParallel(model, device_ids=[local_rank], output_device=local_rank, 
+                                   find_unused_parameters=False)
     
     # Data loading
     train_data = read_sequences_from_csv('../example_data/example_train.csv')

@@ -70,22 +70,30 @@ def calculate_reward_components(cds_mfes, cds_cais, cds_lengths, target_cai=0.8)
     # Normalize MFE by sequence length
     stand_mfes = [mfe/max(length, 1) for mfe, length in zip(cds_mfes, cds_lengths)]
     
-    # Normalize MFE rewards to [0, 1]
+    # Negate so that a lower (more negative) MFE gives a higher reward
     neg_stand_mfes = [-s for s in stand_mfes]
     min_neg = min(neg_stand_mfes) if neg_stand_mfes else 0
     max_neg = max(neg_stand_mfes) if neg_stand_mfes else 0
-    mfe_range = max_neg - min_neg or 1.0  # Handle zero division
+    mfe_range = max_neg - min_neg
     
-    scaled_mfe = [(n - min_neg)/mfe_range for n in neg_stand_mfes]
-    scaled_mfe = [max(0.0, min(1.0, r)) for r in scaled_mfe]
+    if mfe_range < 1e-6:  # All MFE values are (almost) identical
+        scaled_mfe = [0.5] * len(neg_stand_mfes)
+    else:
+        # Scale MFE rewards to [0, 1]
+        scaled_mfe = [(n - min_neg)/mfe_range for n in neg_stand_mfes]
+        scaled_mfe = [max(0.0, min(1.0, r)) for r in scaled_mfe]
     
     # Calculate CAI rewards with linear scaling
     scaled_cai = [1.0 if cai >= target_cai else max(0.0, cai/target_cai) 
                  for cai in cds_cais]
     
-    # Safety check for list lengths
-    min_len = min(len(scaled_mfe), len(scaled_cai))
-    return scaled_mfe[:min_len], scaled_cai[:min_len]
+    # Both reward lists must have the same length
+    if len(scaled_mfe) != len(scaled_cai):
+        print(f"Warning: MFE ({len(scaled_mfe)}) and CAI ({len(scaled_cai)}) reward lists differ in length")
+        min_len = min(len(scaled_mfe), len(scaled_cai))
+        scaled_mfe, scaled_cai = scaled_mfe[:min_len], scaled_cai[:min_len]
+    
+    return scaled_mfe, scaled_cai
 
 # Data Processing
 class RewardDataset(Dataset):
@@ -274,10 +282,12 @@ def main():
         vocab_size=len(tokenizer.tokens),
         **{k: config[k] for k in ['d_model', 'nhead', 'num_encoder_layers',
                                 'dim_feedforward', 'dropout', 
-                                'num_experts', 'top_k_experts']}
+                                'num_experts', 'top_k_experts']},
+        device=device
     ).to(device)
     model = DistributedDataParallel(model, device_ids=[local_rank], 
-                                   output_device=local_rank)
+                                   output_device=local_rank, 
+                                   find_unused_parameters=False)
     
     # Training setup
     optimizer = optim.AdamW(model.parameters(), lr=config['lr'])
