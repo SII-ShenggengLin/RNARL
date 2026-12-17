@@ -3,13 +3,14 @@
 
 
 <div align="center">
-  <img src="https://github.com/ShenggengLin/RNARL/raw/main/pictures/logo.png" alt="logo"/>
+  <img src="https://github.com/SII-ShenggengLin/RNARL/raw/main/pictures/logo.png" alt="logo"/>
 </div>
 
 A PyTorch implementation of reinforcement learning-based RNA design with MoE architecture and ESM-2 integration.
 
 <p align="center">
-  <a href="https://github.com/ShenggengLin/RNARL"><img src="https://img.shields.io/badge/GitHub-Code-4A90E2?style=for-the-badge&logo=github&logoColor=white" alt="GitHub"></a>
+  <a href="https://github.com/SII-ShenggengLin/RNARL"><img src="https://img.shields.io/badge/GitHub-Code-4A90E2?style=for-the-badge&logo=github&logoColor=white" alt="GitHub"></a>
+  <a href="https://doi.org/10.1186/s13059-026-04203-x"><img src="https://img.shields.io/badge/Paper-Genome_Biology-B3141C?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Paper"></a>
   <a href="https://colab.research.google.com/drive/1Z_t_Lt9CjqA0aygoNcdRzrThF1MOGBRb"><img src="https://img.shields.io/badge/Colab-Notebook-e2006a?style=for-the-badge&logo=googlecolab&logoColor=white" alt="Colab"></a>
 
 </p>
@@ -28,7 +29,7 @@ A PyTorch implementation of reinforcement learning-based RNA design with MoE arc
 
 1. Clone repository:
 ```bash
-git clone https://github.com/ShenggengLin/RNARL.git
+git clone https://github.com/SII-ShenggengLin/RNARL.git
 cd RNARL
 ```
 
@@ -41,9 +42,8 @@ conda activate RNARL
 3. Download ESM-2 model (the scripts load it from the `scripts/` folder):
 ```bash
 cd scripts
-mkdir esm2_model_t33_650M_UR50D
-
-Download the esm2_model_t33_650M model weights and corresponding tokenizer to this folder.
+# ESM-2 weights and tokenizer (facebook/esm2_t33_650M_UR50D on Hugging Face)
+huggingface-cli download facebook/esm2_t33_650M_UR50D --local-dir esm2_model_t33_650M_UR50D
 cd ..
 ```
 
@@ -80,12 +80,6 @@ Trains a protein-to-mRNA translation model using:
 - ESM-2 protein language model integration
 - Distributed training support
 
-**Key Features**:
-- Input: Protein sequences
-- Output: mRNA sequence logits with codon constraints
-- Uses length-aware sampling for sequence length balancing
-- Implements MoE with orthogonal regularization
-
 **Data Requirements**:
 ```csv
 Protein_Sequence,CDS_Sequence,Protein_Length
@@ -98,41 +92,23 @@ MSTSK...,ATGGTG...,125
 torchrun --nproc_per_node=2 --master_port=49514 actor_train.py
 ```
 
-**Key Parameters**
-
-```
-{
-    'd_model': 768,          # Transformer dimension
-    'num_experts': 6,        # MoE experts count
-    'top_k_experts': 2,      # Active experts per token
-    'esm2_dim': 1280,        # ESM-2 feature dimension
-    'batch_size': 32,        # Per-GPU batch size
-    'entropy_weight': 1.0    # MoE router entropy regularization
-}
-```
 **Output**
 
 - Saved model: `./actor.pt`
 
 
 
-### 2. Reward Model Training (`actor_train.py`)
+### 2. Reward Model Training (`reward_train.py`)
 
 **Function**:  
 Trains a quality prediction model for mRNA sequences evaluating:
 - Thermodynamic stability (MFE)
 - Translation efficiency (CAI)
 
-
-**Architecture**:
-- MoE-enhanced Transformer encoder
-- Multi-objective reward combination
-
-
 **Data Requirements**:
 ```csv
-CDS_Sequence,CDS_Length,CDS_MFE,CDS_CAI
-ATGGTG...,300,-125.5,0.87
+Protein_Length,CDS_Sequence,CDS_Length,CDS_MFE,CDS_CAI
+125,ATGGTG...,375,-125.5,0.87
 ```
 
 **Usage**
@@ -141,16 +117,6 @@ ATGGTG...,300,-125.5,0.87
 torchrun --nproc_per_node=2 --master_port=49516 reward_train.py
 ```
 
-**Key Parameters**
-
-```
-{
-    'mfe_weight': 2.0,       # MFE loss coefficient
-    'cai_weight': 1.0,       # CAI loss coefficient
-    'target_cai': 0.8,       # CAI optimization target
-    'ortho_weight': 1000.0   # MoE orthogonal loss weight
-}
-```
 **Output**
 
 - Saved model: `./reward.pt`
@@ -166,22 +132,13 @@ Performs policy optimization using:
 
 **Input**: `./actor.pt` and `./reward.pt`, saved by the two previous stages
 
+**Data**: the training, validation and test files of step 1
+
 ** Key Advantages:** 
 
 - ✅ Better sample efficiency
 - ✅ Improved training stability
 - ✅ Adaptive entropy control
-
-** Configuration: ** 
-
-```
-{
-    'group_size': 16,        # Experience sharing group size
-    'kl_coefficient': 0.01,  # KL divergence penalty
-    'policy_update_interval': 50,  # Old policy sync frequency
-    'min_train_protein_length': 0  # Train only on proteins longer than this (aa)
-}
-```
 
 **Usage**
 
@@ -203,6 +160,8 @@ Generates mRNA (CDS) sequences for the proteins of a test set with a trained act
 - Greedy (argmax) decoding over codons
 - Runs on a single GPU; duplicate protein sequences are generated once
 
+**Input**: an actor checkpoint saved by `actor_train.py` or `grpo_train.py`
+
 **Data Requirements**:
 ```csv
 Protein_ID,Protein_Sequence,Protein_Length
@@ -215,20 +174,9 @@ NP_001369653.1,MAVFNQKSVSDMIKEFRKNW...,459
 python get_testdata_modelOutput_esm2.py
 ```
 
-**Key Parameters**
-
-```
-{
-    'batch_size': 70,         # Inference batch size
-    'max_seq_length': 1310    # Proteins longer than 1308 aa are truncated
-}
-```
-
-Edit the paths at the top of `main()` to select the checkpoint (`./actor_grpo_epoch{}.pt` or `./actor.pt`), the test file and the output file.
-
 **Output**
 
-- CSV file: `./example_test_generated_rna_sequences.csv` with columns `Protein_ID`, `Protein_Sequence`, `Protein_Length`, `CDS_Sequence`, `CDS_Length`
+- CSV file: `./example_test_generated_rna_sequences.csv`, the input of step 5
 
 
 ### 5. RNA Feature Computation (`get_testdata_modelOutput_RNAFeature.py`)
@@ -252,22 +200,16 @@ python get_testdata_modelOutput_RNAFeature.py
 **Output**
 
 - CSV file: `./example_test_generated_rna_sequences_feature.csv`
-- Columns: `Protein_ID`, `Protein_Sequence`, `Protein_Length`, `CDS_Sequence`, `CDS_Length`, `CDS_Structure`, `CDS_MFE`, `CDS_CAI`, `GC_Content`, `RNA_unpaired`
 
 ## Workflow Diagram
 
 <div align="center">
-  <img src="https://github.com/ShenggengLin/RNARL/raw/main/pictures/workflowDiagram.png" alt="Workflow Diagram" width="70%"/>
+  <img src="https://github.com/SII-ShenggengLin/RNARL/raw/main/pictures/workflowDiagram.png" alt="Workflow Diagram" width="70%"/>
 </div>
 
 ## Configuration
 
-Edit the training parameters in each script's configuration (`config` dictionary or `Config` class):
-- Batch size
-- Learning rate
-- Model dimensions
-- MoE experts configuration
-- Training epochs
+The training parameters (batch size, learning rate, model dimensions, number of epochs, ...) are set inside each training script.
 
 On a single GPU, launch the training scripts with `torchrun --nproc_per_node=1` (`grpo_train.py` also runs with plain `python`).
 
@@ -303,6 +245,26 @@ example_data/
 ## Web Interface
 
 To enhance accessibility and promote the use of the RNARL framework, a user-friendly web interface was developed and hosted on [Google Colab](https://colab.research.google.com/drive/1Z_t_Lt9CjqA0aygoNcdRzrThF1MOGBRb). This interface is designed to require no environment setup or programming knowledge, enabling users to readily input protein sequences and obtain generated and optimized RNA sequences. The platform supports both the optimization of RNA sequences corresponding to a single protein and the high-throughput optimization for multiple proteins simultaneously through the upload of CSV files. Additionally, users can select different species or RNA types to perform targeted optimization based on their specific needs.
+
+## Citation
+
+If you use RNARL in your research, please cite:
+
+> Lin, S., Tan, H., Wang, K. et al. RNARL: reinforcement learning-driven unified generative framework for multi-objective RNA codon design. *Genome Biology* **27**, 319 (2026). https://doi.org/10.1186/s13059-026-04203-x
+
+```bibtex
+@article{Lin2026RNARL,
+  title   = {RNARL: reinforcement learning-driven unified generative framework for multi-objective RNA codon design},
+  author  = {Lin, Shenggeng and Tan, Hong and Wang, Keyao and Wang, Ruixuan and Wang, Hongxia and Zhu, Tong and Xiong, Yi},
+  journal = {Genome Biology},
+  year    = {2026},
+  volume  = {27},
+  number  = {1},
+  pages   = {319},
+  doi     = {10.1186/s13059-026-04203-x},
+  url     = {https://doi.org/10.1186/s13059-026-04203-x}
+}
+```
 
 ## License
 
